@@ -1,104 +1,104 @@
-2026-12-25 21:06:23,533 [INFO] GitHub Actions — single run mode
-2026-12-25 21:06:23,533 [INFO] 
+2026-12-26 04:39:55,566 [INFO] GitHub Actions — single run mode
+2026-12-26 04:39:55,567 [INFO] 
 =======================================================
-2026-12-25 21:06:23,533 [INFO]   Run started: 2026-12-25 21:06:23
-2026-12-25 21:06:23,533 [INFO] =======================================================
-2026-12-25 21:06:23,534 [INFO] Previously applied: 353 jobs
-2026-12-25 21:06:23,534 [INFO]   [driver] Headless mode (GitHub Actions)
-2026-12-25 21:06:23,535 [INFO] ====== WebDriver manager ======
-2026-12-25 21:06:23,681 [INFO] Get LATEST chromedriver version for google-chrome
-2026-12-25 21:06:23,791 [INFO] There is no [linux64] chromedriver "159.0.8154.112" for browser google-chrome "159.0.8154" in cache
-2026-12-25 21:06:23,821 [INFO] There is no [linux64] chromedriver "159.0.8154.112" for browser google-chrome "159.0.8154" in cache
-2026-12-25 21:06:23,821 [INFO] Get LATEST chromedriver version for google-chrome
-2026-12-25 21:06:23,965 [INFO] WebDriver version 159.0.8154.112 selected
-2026-12-25 21:06:23,969 [INFO] Modern chrome version https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chromedriver-linux64.zip
-2026-12-25 21:06:23,969 [INFO] About to download new driver from https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chromedriver-linux64.zip
-2026-12-25 21:06:24,077 [INFO] Driver downloading response is 200
-2026-12-25 21:06:24,351 [INFO] Driver has been saved in cache [/home/runner/.wdm/drivers/chromedriver/linux64/159.0.8154.112]
-2026-12-25 21:06:24,962 [INFO]   Trying cookie login...
-2026-12-25 21:06:29,822 [INFO]   Loading 34 cookies...
-2026-12-25 21:06:34,050 [INFO]   ✅ Cookie login successful!
-2026-12-25 21:06:34,050 [INFO] 
+2026-12-26 04:39:55,567 [INFO]   Run started: 2026-12-26 04:39:55
+2026-12-26 04:39:55,567 [INFO] =======================================================
+2026-12-26 04:39:55,567 [INFO] Previously applied: 353 jobs
+2026-12-26 04:39:55,568 [INFO]   [driver] Headless mode (GitHub Actions)
+2026-12-26 04:39:55,568 [INFO] ====== WebDriver manager ======
+2026-12-26 04:39:58,428 [INFO] Get LATEST chromedriver version for google-chrome
+2026-12-26 04:39:58,465 [INFO] There is no [linux64] chromedriver "159.0.8154.112" for browser google-chrome "159.0.8154" in cache
+2026-12-26 04:39:58,496 [INFO] There is no [linux64] chromedriver "159.0.8154.112" for browser google-chrome "159.0.8154" in cache
+2026-12-26 04:39:58,496 [INFO] Get LATEST chromedriver version for google-chrome
+2026-12-26 04:39:58,605 [INFO] WebDriver version 159.0.8154.112 selected
+2026-12-26 04:39:58,612 [INFO] Modern chrome version https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chromedriver-linux64.zip
+2026-12-26 04:39:58,612 [INFO] About to download new driver from https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chromedriver-linux64.zip
+2026-12-26 04:39:58,679 [INFO] Driver downloading response is 200
+2026-12-26 04:39:59,190 [INFO] Driver has been saved in cache [/home/runner/.wdm/drivers/chromedriver/linux64/159.0.8154.112]
+2026-12-26 04:40:06,608 [INFO]   Trying cookie login...
+2026-12-26 04:40:12,029 [INFO]   Loading 34 cookies...
+2026-12-26 04:40:16,253 [INFO]   ✅ Cookie login successful!
+2026-12-26 04:40:16,253 [INFO] 
 ───────────────────────────────────────────────────────
-2026-12-25 21:06:34,050 [INFO]   DAILY PROFILE UPDATE — Alternating Resume Headline
-2026-12-25 21:06:34,050 [INFO] ───────────────────────────────────────────────────────
-2026-12-25 21:06:34,050 [INFO]   Today's headline (odd day): Python Developer | Java | SQL | AI ML Engineer | Data Analyst | Fresher | B.Tech CSE AI&ML
-2026-12-25 21:07:39,543 [INFO]   Edit elements found: []
-2026-12-25 21:07:50,108 [INFO]   [headline] Trying: //span[contains(@class,'new-pencil')] — found 0 elements
-2026-12-25 21:07:55,149 [INFO]   [headline] Trying: //*[contains(@class,'new-pencil')] — found 0 elements
-2026-12-25 21:08:00,181 [INFO]   [headline] Trying: //*[contains(@class,'resumeHeadline')]//span[contains(@class — found 0 elements
-2026-12-25 21:08:05,222 [INFO]   [headline] Trying: //*[contains(@class,'resumeHeadline')]//*[contains(@class,'n — found 0 elements
-2026-12-25 21:08:10,261 [INFO]   [headline] Trying: (//span[contains(@class,'new-pencil')])[2] — found 0 elements
-2026-12-25 21:08:15,302 [INFO]   [headline] Trying: (//span[contains(@class,'new-pencil')])[1] — found 0 elements
-2026-12-25 21:08:20,343 [INFO]   [headline] Trying: //*[@title='Edit'] — found 0 elements
-2026-12-25 21:08:25,385 [INFO]   [headline] Trying: //*[contains(@aria-label,'headline') or contains(@aria-label — found 0 elements
-2026-12-25 21:08:25,385 [WARNING]   Could not find headline edit button. Elements: []
-2026-12-25 21:08:25,385 [INFO] 
+2026-12-26 04:40:16,253 [INFO]   DAILY PROFILE UPDATE — Alternating Resume Headline
+2026-12-26 04:40:16,253 [INFO] ───────────────────────────────────────────────────────
+2026-12-26 04:40:16,253 [INFO]   Today's headline (even day): AI ML Engineer | Python Developer | Data Analyst | Java | SQL | Fresher | B.Tech CSE AIML
+2026-12-26 04:41:21,742 [INFO]   Edit elements found: []
+2026-12-26 04:41:32,275 [INFO]   [headline] Trying: //span[contains(@class,'new-pencil')] — found 0 elements
+2026-12-26 04:41:37,284 [INFO]   [headline] Trying: //*[contains(@class,'new-pencil')] — found 0 elements
+2026-12-26 04:41:42,299 [INFO]   [headline] Trying: //*[contains(@class,'resumeHeadline')]//span[contains(@class — found 0 elements
+2026-12-26 04:41:47,320 [INFO]   [headline] Trying: //*[contains(@class,'resumeHeadline')]//*[contains(@class,'n — found 0 elements
+2026-12-26 04:41:52,329 [INFO]   [headline] Trying: (//span[contains(@class,'new-pencil')])[2] — found 0 elements
+2026-12-26 04:41:57,382 [INFO]   [headline] Trying: (//span[contains(@class,'new-pencil')])[1] — found 0 elements
+2026-12-26 04:42:02,388 [INFO]   [headline] Trying: //*[@title='Edit'] — found 0 elements
+2026-12-26 04:42:07,390 [INFO]   [headline] Trying: //*[contains(@aria-label,'headline') or contains(@aria-label — found 0 elements
+2026-12-26 04:42:07,391 [WARNING]   Could not find headline edit button. Elements: []
+2026-12-26 04:42:07,391 [INFO] 
 ███████████████████████████████████████████████████████
-2026-12-25 21:08:25,385 [INFO]   SECTION 0 — Newly Arrived Jobs & Internships (24 hrs)
-2026-12-25 21:08:25,385 [INFO] ███████████████████████████████████████████████████████
-2026-12-25 21:09:41,028 [INFO]   [S0-HYD] Java Developer: 0 listings
-2026-12-25 21:10:56,513 [INFO]   [S0-WFH] Java Developer: 0 listings
-2026-12-25 21:12:11,972 [INFO]   [S0-HYD] Python Developer: 0 listings
-2026-12-25 21:13:27,382 [INFO]   [S0-WFH] Python Developer: 0 listings
-2026-12-25 21:14:42,827 [INFO]   [S0-HYD] SQL Developer: 0 listings
-2026-12-25 21:15:58,237 [INFO]   [S0-WFH] SQL Developer: 0 listings
-2026-12-25 21:17:13,759 [INFO]   [S0-HYD] Software Engineer: 0 listings
-2026-12-25 21:18:29,180 [INFO]   [S0-WFH] Software Engineer: 0 listings
-2026-12-25 21:19:44,585 [INFO]   [S0-HYD] Associate Software Engineer: 0 listings
-2026-12-25 21:21:00,126 [INFO]   [S0-WFH] Associate Software Engineer: 0 listings
-2026-12-25 21:22:15,559 [INFO]   [S0-HYD] Data Analyst: 0 listings
-2026-12-25 21:23:30,964 [INFO]   [S0-WFH] Data Analyst: 0 listings
-2026-12-25 21:24:46,396 [INFO]   [S0-HYD] AI ML Engineer: 0 listings
-2026-12-25 21:26:01,843 [INFO]   [S0-WFH] AI ML Engineer: 0 listings
-2026-12-25 21:27:17,248 [INFO]   [S0-HYD] Machine Learning Engineer: 0 listings
-2026-12-25 21:28:32,649 [INFO]   [S0-WFH] Machine Learning Engineer: 0 listings
-2026-12-25 21:29:48,042 [INFO]   [S0-HYD] Java Intern: 0 listings
-2026-12-25 21:31:03,441 [INFO]   [S0-WFH] Java Intern: 0 listings
-2026-12-25 21:32:18,855 [INFO]   [S0-HYD] Python Intern: 0 listings
-2026-12-25 21:33:34,257 [INFO]   [S0-WFH] Python Intern: 0 listings
-2026-12-25 21:34:49,658 [INFO]   [S0-HYD] SQL Intern: 0 listings
-2026-12-25 21:36:05,068 [INFO]   [S0-WFH] SQL Intern: 0 listings
-2026-12-25 21:37:20,455 [INFO]   [S0-HYD] AIML Intern: 0 listings
-2026-12-25 21:38:35,850 [INFO]   [S0-WFH] AIML Intern: 0 listings
-2026-12-25 21:39:51,247 [INFO]   [S0-HYD] Data Analyst Intern: 0 listings
-2026-12-25 21:41:06,655 [INFO]   [S0-WFH] Data Analyst Intern: 0 listings
-2026-12-25 21:42:22,077 [INFO]   [S0-HYD] Software Engineer Intern: 0 listings
-2026-12-25 21:43:37,473 [INFO]   [S0-WFH] Software Engineer Intern: 0 listings
-2026-12-25 21:43:37,473 [INFO] 
+2026-12-26 04:42:07,391 [INFO]   SECTION 0 — Newly Arrived Jobs & Internships (24 hrs)
+2026-12-26 04:42:07,391 [INFO] ███████████████████████████████████████████████████████
+2026-12-26 04:43:22,929 [INFO]   [S0-HYD] Java Developer: 0 listings
+2026-12-26 04:44:38,298 [INFO]   [S0-WFH] Java Developer: 0 listings
+2026-12-26 04:45:53,941 [INFO]   [S0-HYD] Python Developer: 0 listings
+2026-12-26 04:47:09,821 [INFO]   [S0-WFH] Python Developer: 0 listings
+2026-12-26 04:48:25,440 [INFO]   [S0-HYD] SQL Developer: 0 listings
+2026-12-26 04:49:40,971 [INFO]   [S0-WFH] SQL Developer: 0 listings
+2026-12-26 04:50:56,617 [INFO]   [S0-HYD] Software Engineer: 0 listings
+2026-12-26 04:52:12,228 [INFO]   [S0-WFH] Software Engineer: 0 listings
+2026-12-26 04:53:27,637 [INFO]   [S0-HYD] Associate Software Engineer: 0 listings
+2026-12-26 04:54:43,276 [INFO]   [S0-WFH] Associate Software Engineer: 0 listings
+2026-12-26 04:55:58,765 [INFO]   [S0-HYD] Data Analyst: 0 listings
+2026-12-26 04:57:14,236 [INFO]   [S0-WFH] Data Analyst: 0 listings
+2026-12-26 04:58:29,853 [INFO]   [S0-HYD] AI ML Engineer: 0 listings
+2026-12-26 04:59:45,368 [INFO]   [S0-WFH] AI ML Engineer: 0 listings
+2026-12-26 05:01:01,080 [INFO]   [S0-HYD] Machine Learning Engineer: 0 listings
+2026-12-26 05:02:16,759 [INFO]   [S0-WFH] Machine Learning Engineer: 0 listings
+2026-12-26 05:03:32,355 [INFO]   [S0-HYD] Java Intern: 0 listings
+2026-12-26 05:04:47,785 [INFO]   [S0-WFH] Java Intern: 0 listings
+2026-12-26 05:06:03,497 [INFO]   [S0-HYD] Python Intern: 0 listings
+2026-12-26 05:07:19,120 [INFO]   [S0-WFH] Python Intern: 0 listings
+2026-12-26 05:08:34,670 [INFO]   [S0-HYD] SQL Intern: 0 listings
+2026-12-26 05:09:50,277 [INFO]   [S0-WFH] SQL Intern: 0 listings
+2026-12-26 05:11:05,841 [INFO]   [S0-HYD] AIML Intern: 0 listings
+2026-12-26 05:12:21,399 [INFO]   [S0-WFH] AIML Intern: 0 listings
+2026-12-26 05:13:36,960 [INFO]   [S0-HYD] Data Analyst Intern: 0 listings
+2026-12-26 05:14:52,530 [INFO]   [S0-WFH] Data Analyst Intern: 0 listings
+2026-12-26 05:16:08,156 [INFO]   [S0-HYD] Software Engineer Intern: 0 listings
+2026-12-26 05:17:23,749 [INFO]   [S0-WFH] Software Engineer Intern: 0 listings
+2026-12-26 05:17:23,749 [INFO] 
 ███████████████████████████████████████████████████████
-2026-12-25 21:43:37,473 [INFO]   SECTION 1 — Hyderabad Jobs (last 24 hrs)
-2026-12-25 21:43:37,473 [INFO] ███████████████████████████████████████████████████████
-2026-12-25 21:44:52,940 [INFO]   [S1] Java Developer: 0 listings
-2026-12-25 21:46:08,336 [INFO]   [S1] Python Developer: 0 listings
-2026-12-25 21:47:23,737 [INFO]   [S1] SQL Developer: 0 listings
-2026-12-25 21:48:39,184 [INFO]   [S1] Software Engineer: 0 listings
-2026-12-25 21:49:54,582 [INFO]   [S1] Associate Software Engineer: 0 listings
-2026-12-25 21:51:09,984 [INFO]   [S1] Data Analyst: 0 listings
-2026-12-25 21:52:25,391 [INFO]   [S1] AI ML Engineer: 0 listings
-2026-12-25 21:53:40,812 [INFO]   [S1] Machine Learning Engineer: 0 listings
-2026-12-25 21:53:40,812 [INFO] 
+2026-12-26 05:17:23,749 [INFO]   SECTION 1 — Hyderabad Jobs (last 24 hrs)
+2026-12-26 05:17:23,749 [INFO] ███████████████████████████████████████████████████████
+2026-12-26 05:18:39,445 [INFO]   [S1] Java Developer: 0 listings
+2026-12-26 05:19:55,104 [INFO]   [S1] Python Developer: 0 listings
+2026-12-26 05:21:10,723 [INFO]   [S1] SQL Developer: 0 listings
+2026-12-26 05:22:26,277 [INFO]   [S1] Software Engineer: 0 listings
+2026-12-26 05:23:41,927 [INFO]   [S1] Associate Software Engineer: 0 listings
+2026-12-26 05:24:57,493 [INFO]   [S1] Data Analyst: 0 listings
+2026-12-26 05:26:13,064 [INFO]   [S1] AI ML Engineer: 0 listings
+2026-12-26 05:27:28,570 [INFO]   [S1] Machine Learning Engineer: 0 listings
+2026-12-26 05:27:28,570 [INFO] 
 ███████████████████████████████████████████████████████
-2026-12-25 21:53:40,812 [INFO]   SECTION 2 — Hyderabad Internships (stipend ≥ ₹10,000/mo)
-2026-12-25 21:53:40,812 [INFO] ███████████████████████████████████████████████████████
-2026-12-25 22:08:45,859 [INFO] 
+2026-12-26 05:27:28,570 [INFO]   SECTION 2 — Hyderabad Internships (stipend ≥ ₹10,000/mo)
+2026-12-26 05:27:28,570 [INFO] ███████████████████████████████████████████████████████
+2026-12-26 05:42:34,492 [INFO] 
 ███████████████████████████████████████████████████████
-2026-12-25 22:08:45,859 [INFO]   SECTION 3 — Remote / WFH Jobs (last 24 hrs)
-2026-12-25 22:08:45,859 [INFO] ███████████████████████████████████████████████████████
-2026-12-25 22:10:01,262 [INFO]   [S3] Java Developer: 0 listings
-2026-12-25 22:11:16,707 [INFO]   [S3] Python Developer: 0 listings
-2026-12-25 22:12:32,103 [INFO]   [S3] SQL Developer: 0 listings
-2026-12-25 22:13:47,720 [INFO]   [S3] Software Engineer: 0 listings
-2026-12-25 22:15:03,134 [INFO]   [S3] Associate Software Engineer: 0 listings
-2026-12-25 22:16:18,567 [INFO]   [S3] Data Analyst: 0 listings
-2026-12-25 22:17:33,973 [INFO]   [S3] AI ML Engineer: 0 listings
-2026-12-25 22:18:49,372 [INFO]   [S3] Machine Learning Engineer: 0 listings
-2026-12-25 22:18:49,372 [INFO] 
+2026-12-26 05:42:34,492 [INFO]   SECTION 3 — Remote / WFH Jobs (last 24 hrs)
+2026-12-26 05:42:34,492 [INFO] ███████████████████████████████████████████████████████
+2026-12-26 05:43:49,811 [INFO]   [S3] Java Developer: 0 listings
+2026-12-26 05:45:05,200 [INFO]   [S3] Python Developer: 0 listings
+2026-12-26 05:46:20,590 [INFO]   [S3] SQL Developer: 0 listings
+2026-12-26 05:47:36,025 [INFO]   [S3] Software Engineer: 0 listings
+2026-12-26 05:48:51,543 [INFO]   [S3] Associate Software Engineer: 0 listings
+2026-12-26 05:50:07,021 [INFO]   [S3] Data Analyst: 0 listings
+2026-12-26 05:51:22,569 [INFO]   [S3] AI ML Engineer: 0 listings
+2026-12-26 05:52:38,124 [INFO]   [S3] Machine Learning Engineer: 0 listings
+2026-12-26 05:52:38,125 [INFO] 
 ███████████████████████████████████████████████████████
-2026-12-25 22:18:49,372 [INFO]   SECTION 4 — Remote / WFH Internships (last 24 hrs)
-2026-12-25 22:18:49,372 [INFO] ███████████████████████████████████████████████████████
-2026-12-25 22:33:54,492 [INFO] 
+2026-12-26 05:52:38,125 [INFO]   SECTION 4 — Remote / WFH Internships (last 24 hrs)
+2026-12-26 05:52:38,125 [INFO] ███████████████████████████████████████████████████████
+2026-12-26 06:07:44,493 [INFO] 
 =======================================================
-2026-12-25 22:33:54,492 [INFO]   Run complete — Applied this session : 0
-2026-12-25 22:33:54,492 [INFO]   Total ever applied                  : 353
-2026-12-25 22:33:54,493 [INFO] =======================================================
+2026-12-26 06:07:44,493 [INFO]   Run complete — Applied this session : 0
+2026-12-26 06:07:44,494 [INFO]   Total ever applied                  : 353
+2026-12-26 06:07:44,494 [INFO] =======================================================

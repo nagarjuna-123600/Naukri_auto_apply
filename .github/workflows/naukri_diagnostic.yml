@@ -1,0 +1,148 @@
+name: Naukri access diagnostic
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: naukri-public-diagnostic
+  cancel-in-progress: false
+
+jobs:
+  public-check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install selenium==4.35.0
+      - name: Inspect public pages without signing in
+        shell: python
+        run: |
+          import json, os, platform, re, shutil, time
+          from pathlib import Path
+          import selenium
+          from selenium import webdriver
+          from selenium.webdriver.chrome.service import Service
+          from selenium.common.exceptions import WebDriverException, TimeoutException
+          from selenium.webdriver.support.ui import WebDriverWait
+          from urllib.parse import urlsplit
+
+          out = Path("diagnostics")
+          out.mkdir(exist_ok=True)
+          pages = {
+              "Login": "/nlogin/login",
+              "Jobs": "/python-developer-jobs-in-hyderabad-secunderabad?experience=0",
+              "Internships": "/internship/python-internship-in-hyderabad",
+          }
+          def document_status(events, frame):
+              status = None
+              for event in events:
+                  message = json.loads(event["message"])["message"]
+                  if message["method"] != "Network.responseReceived":
+                      continue
+                  p = message["params"]
+                  if p["type"] == "Document" and p["frameId"] == frame:
+                      status = int(p["response"]["status"])
+              return status
+
+          def inspect(browser, name):
+              if urlsplit(browser.current_url).hostname not in ("naukri.com", "www.naukri.com"):
+                  return "Off-site redirect", 0
+              text = browser.title + " " + browser.find_element("tag name", "body").text[:2500]
+              if re.search(r"access denied|request blocked|forbidden|too many requests", text, re.I):
+                  return "Access denied", 0
+              if re.search(r"verify (that )?you are|unusual traffic|security check|captcha", text, re.I):
+                  return "Verification", 0
+              if name == "Login":
+                  if any(e.is_displayed() for e in browser.find_elements("css selector", "input[type=password]")):
+                      return "Login form visible", 0
+              else:
+                  links = browser.find_elements("css selector",
+                      'a.title[href*="/job-listings-"],main a[href*="/job-listings-"],main a[href*="/internship-listings-"]')
+                  count = len({e.get_attribute("href") for e in links if e.is_displayed()})
+                  if count:
+                      return "Listings visible", count
+                  if re.search("no jobs found|no results found|no matching jobs", text, re.I):
+                      return "Empty results", 0
+              return False
+
+          def safe_title(title):
+              title = re.split(r"[?#]",title)[0]
+              title = re.sub(r"\S+@\S+|\S{28,}|\d{4,}", "[redacted]", title)
+              return re.sub(r"[^a-zA-Z0-9 .,():/-]", " ", title)[:100]
+
+          def capture_denial(browser, name):
+              # Preserve only the public error heading. Never capture the full page.
+              for h in browser.find_elements("css selector", "h1,h2"):
+                  if h.is_displayed() and re.fullmatch(r"access denied|forbidden|request blocked",h.text.strip(),re.I):
+                      browser.execute_script("""
+                        const style=document.createElement('style');
+                        style.textContent='* {visibility:hidden!important} [data-safe-heading] {visibility:visible!important;background:white!important;color:black!important} *::before,*::after {display:none!important}';
+                        document.head.append(style);
+                        arguments[0].setAttribute('data-safe-heading','');
+                      """, h)
+                      h.screenshot(str(out / (name + "-heading.png")))
+                      return True
+              return False
+
+          def main():
+              options = webdriver.ChromeOptions()
+              options.add_argument("--headless=new")
+              options.add_argument("--window-size=1440,1000")
+              options.set_capability("goog:loggingPrefs", {"performance":"ALL"})
+              options.page_load_strategy = "eager"
+              rows = []
+              with webdriver.Chrome(service=Service(shutil.which("chromedriver")), options=options) as browser:
+                  browser.set_page_load_timeout(45)
+                  browser.execute_cdp_cmd("Network.enable", {})
+                  caps = browser.capabilities
+                  versions = f"{platform.system()} | Chrome {caps['browserVersion']} | ChromeDriver {caps['chrome']['chromedriverVersion'].split()[0]} | Selenium {selenium.__version__}"
+                  print(versions)
+                  for name, route in pages.items():
+                      browser.get_log("performance")
+                      row = dict(page=name, http=None, title="", result="Unknown", listings=0, screenshot=False)
+                      try:
+                          browser.get("https://www.naukri.com" + route)
+                          row["result"], row["listings"] = WebDriverWait(browser,25,1).until(lambda d: inspect(d,name))
+                      except TimeoutException:
+                          row["result"] = "Timeout or unrecognized page"
+                      except WebDriverException as exc:
+                          row["result"] = type(exc).__name__
+                      try:
+                          frame = browser.execute_cdp_cmd("Page.getFrameTree", {})["frameTree"]["frame"]["id"]
+                          row["http"] = document_status(browser.get_log("performance"),frame)
+                          row["title"] = safe_title(browser.title)
+                          if row["result"] == "Access denied":
+                              row["screenshot"] = capture_denial(browser,name)
+                      except WebDriverException:
+                          print("Some browser diagnostics unavailable")
+                      rows.append(row)
+                      print(row)
+                      (out / "report.json").write_text(json.dumps(dict(versions=versions,pages=rows),indent=2),encoding="utf-8")
+                      if row["result"] == "Verification" or row["http"] == 429:
+                          print("Stopping on verification or rate limit")
+                          break
+                      time.sleep(2)
+              with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as f:
+                  print(versions, file=f)
+                  print("\n|Page|HTTP|Result|Listings|Title|\n|---|---|---|---|---|",file=f)
+                  for row in rows:
+                      print("|{page}|{http}|{result}|{listings}|{title}|".format(**row),file=f)
+              if any(r["result"] not in ("Login form visible","Listings visible","Empty results") or (r["http"] or 0)>=400 for r in rows):
+                  print("::warning::Some pages unavailable. See the job summary. No applications attempted.")
+
+          if __name__ == "__main__":
+              main()
+      - name: Save sanitized diagnostic results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: naukri-diagnostic-${{ matrix.os }}
+          path: diagnostics/
+          retention-days: 3
+          if-no-files-found: warn

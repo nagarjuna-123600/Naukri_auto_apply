@@ -29,3 +29,41 @@ class TestBot(unittest.TestCase):
         self.assertFalse(b.outcome(p))
         p.text='Application submitted successfully!'
         self.assertEqual(b.outcome(p),'confirmation seen')
+
+class LoginTests(unittest.TestCase):
+    def test_challenge_labels(self):
+        for phrase,label in [('Access denied','access_denied'),('Too many requests','rate_limited'),
+                             ('Enter your OTP','otp_required'),('Verify your identity','identity_check'),
+                             ('Unusual traffic','unusual_traffic'),('Verify you are human','human_check'),
+                             ('CAPTCHA','captcha')]:
+            self.assertEqual(b.challenge(phrase),label)
+        self.assertIsNone(b.challenge('Python developer'))
+
+    def test_session_diagnostics(self):
+        from unittest.mock import patch,MagicMock
+        from selenium.common.exceptions import TimeoutException
+        driver=MagicMock()
+        driver.current_url=b.HOME+'/mnjuser/homepage?token=PRIVATE'
+        driver.title='PRIVATE account | Naukri'
+        driver.find_elements.return_value=[]
+        driver.find_element.return_value.text='Access denied PRIVATE'
+        wait=MagicMock()
+        wait.until.side_effect=lambda f:f(driver)
+        def check(raw,reason):
+            with patch.dict(b.os.environ,{'NAUKRI_COOKIES':raw}):
+                with self.assertRaises(b.StopRun) as e:
+                    b.login(driver,wait)
+                self.assertEqual(e.exception.args[0]['reason'],reason)
+                self.assertNotIn('PRIVATE',str(e.exception))
+        check('','missing_cookie_secret')
+        check('PRIVATE','invalid_cookie_format')
+        check('[]','no_usable_session_cookies')
+        raw='[{"name":"session","value":"PRIVATE"}]'
+        check(raw,'body_access_denied')
+        driver.title='Verify your identity'
+        check(raw,'title_identity_check')
+        wait.until.side_effect=TimeoutException()
+        driver.current_url=b.HOME+'/login?token=PRIVATE'
+        check(raw,'login_required_session_not_accepted')
+        driver.current_url=b.HOME+'/mnjuser/homepage'
+        check(raw,'authenticated_marker_timeout')

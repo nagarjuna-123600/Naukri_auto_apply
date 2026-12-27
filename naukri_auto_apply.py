@@ -80,23 +80,93 @@ def read(file):
 class StopRun(Exception): pass
 def visible(d,selector):
     return [e for e in d.find_elements('css selector',selector) if e.is_displayed()]
+# Only fixed labels enter logs. Never record page text, arbitrary titles or URLs.
+CHECKS = (
+    ('access_denied', r'\baccess denied\b'),
+    ('rate_limited', r'\btoo many requests\b'),
+    ('unusual_traffic', r'\bunusual traffic\b'),
+    ('otp_required', r'\benter (?:the |your )?(?:otp|one.time password)\b'),
+    ('identity_check', r'\bverify your identity\b'),
+    ('human_check', r'\bverify (?:that )?you are (?:a )?human\b'),
+    ('captcha', r'\b(?:re)?captcha\b'),
+)
+
+def challenge(text):
+    return next((label for label, pattern in CHECKS if re.search(pattern,text,re.I)),None)
+
+def title_label(d):
+    title=getattr(d,'title','') or ''
+    return challenge(title) or ('login' if re.search(r'\blog[ -]?in\b',title,re.I)
+                                else 'naukri' if 'naukri' in title.lower() else 'other')
+
 def body(d):
     if not trusted(d.current_url):
-        raise StopRun('Unexpected domain')
+        raise StopRun('unexpected_domain')
     s=d.find_element('tag name','body').text
-    if re.search('verify you are human|access denied|unusual traffic|enter (?:the )?otp|verify your identity|captcha|too many requests',s,re.I):
-        raise StopRun('Access or verification required')
+    reason=challenge(getattr(d,'title','') or '')
+    if reason:
+        raise StopRun('title_'+reason)
+    reason=challenge(s)
+    if reason:
+        raise StopRun('body_'+reason)
+    if visible(d,'iframe[src*="captcha"], input[name*="captcha" i], [role="dialog"] [class*="captcha" i]'):
+        raise StopRun('visible_captcha_control')
+    if visible(d,'input[autocomplete="one-time-code"], input[name="otp" i]'):
+        raise StopRun('visible_otp_control')
     return s
+
 def authenticated(d):
     return bool(visible(d,'.nI-gNb-drawer__icon, .nI-gNb-drawer__bars, a[href*="/mnjuser/profile"], a[href*="/mnjuser/homepage"], .nI-gNb-drawer__icon-img'))
 def login(d,wait):
-    d.get(HOME)
-    for c in json.loads(os.environ['NAUKRI_COOKIES']):
-        if c.get('domain','').lstrip('.') not in ('','naukri.com','www.naukri.com'):
-            continue
-        d.add_cookie({k:v for k,v in c.items() if k in ('name','value','path','domain','secure','httpOnly')})
-    d.get(HOME+'/mnjuser/homepage')
-    wait.until(lambda x: body(x) and '/mnjuser/' in x.current_url and authenticated(x))
+    from selenium.common.exceptions import TimeoutException, WebDriverException
+    stage='read_session'
+    loaded=0
+    diagnostic={'stage':stage,'cookies_loaded':0}
+    try:
+        raw=os.getenv('NAUKRI_COOKIES','').strip()
+        if not raw:
+            raise StopRun('missing_cookie_secret')
+        cookies=json.loads(raw)
+        if not isinstance(cookies,list) or not all(isinstance(c,dict) for c in cookies):
+            raise StopRun('invalid_cookie_format')
+        stage='open_home'
+        d.get(HOME)
+        if not trusted(d.current_url):
+            raise StopRun('unexpected_domain')
+        stage='load_session'
+        for c in cookies:
+            if str(c.get('domain','')).lstrip('.') not in ('','naukri.com','www.naukri.com'):
+                continue
+            if not isinstance(c.get('name'),str) or not isinstance(c.get('value'),str):
+                raise StopRun('invalid_cookie_fields')
+            if c.get('expiry') and float(c['expiry'])<=time.time():
+                continue
+            d.add_cookie({k:v for k,v in c.items() if k in ('name','value','path','domain','secure','httpOnly')})
+            loaded+=1
+        if not loaded:
+            raise StopRun('no_usable_session_cookies')
+        stage='verify_session'
+        d.get(HOME+'/mnjuser/homepage')
+        wait.until(lambda x: body(x) and '/mnjuser/' in urlsplit(x.current_url).path and authenticated(x))
+        return
+    except StopRun as error:
+        reason=str(error)
+    except TimeoutException:
+        reason='page_timeout' if stage!='verify_session' else 'authenticated_marker_timeout'
+    except (TypeError,ValueError,OverflowError):
+        reason='invalid_cookie_format'
+    except WebDriverException:
+        reason='browser_error'
+    diagnostic.update(stage=stage,reason=reason,cookies_loaded=loaded)
+    try:
+        path=urlsplit(d.current_url).path.lower()
+        route='login' if 'login' in path else 'member' if '/mnjuser/' in path else 'other'
+        diagnostic.update(route=route,title_category=title_label(d))
+        if reason=='authenticated_marker_timeout' and (route=='login' or visible(d,'input[type=password]')):
+            diagnostic['reason']='login_required_session_not_accepted'
+    except WebDriverException:
+        pass
+    raise StopRun(diagnostic) from None
 
 def results(d):
     s=body(d)
@@ -215,6 +285,10 @@ def main():
             time.sleep(2)
         if candidates and all(c.get('status')=='detail timeout' for c in candidates):
             raise StopRun('Job descriptions unavailable')
+    except StopRun as error:
+        report['stop']=error.args[0]
+        print('Run stopped',json.dumps(report['stop']),flush=True)
+        raise
     finally:
         flush()
         d.quit()

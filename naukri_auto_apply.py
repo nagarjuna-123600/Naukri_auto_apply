@@ -61,6 +61,10 @@ CFG = {
 }
 
 HOME = "https://www.naukri.com"
+ENTRY_URL = (
+    "https://www.google.com/url?opi=89978449&q=https://www.naukri.com/&sa=U&sqi=2"
+    "&ved=2ahUKEwjix9_Bv_OYAxXN4jgGHRZKDwoQFnoECDYQAQ&usg=AOvVaw20cXQv1O3VNpSk1jzHuEAt"
+)
 LIVE = (
     os.getenv(
         "APPLY_MODE", "apply" if os.getenv("GITHUB_ACTIONS") == "true" else "preview"
@@ -409,8 +413,6 @@ def cookie_login(d, wait):
     cookies = list(session_cookies())
     if not cookies:
         return False
-    d.get(HOME)
-    body(d)
     loaded = 0
     for cookie in cookies:
         if not trusted(d.current_url):
@@ -444,7 +446,17 @@ def cookie_login(d, wait):
     return verified
 
 
+def open_entry(d, wait):
+    try:
+        d.get(ENTRY_URL)
+        wait.until(lambda browser: trusted(browser.current_url))
+    except TimeoutException:
+        raise StopRun("Google redirect did not reach Naukri. Login stopped.") from None
+    body(d)
+
+
 def login(d, wait):
+    open_entry(d, wait)
     if cookie_login(d, wait):
         log.info("Cookie login verified")
         return

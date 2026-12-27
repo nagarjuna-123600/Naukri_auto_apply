@@ -370,7 +370,86 @@ def signed_in(d):
     return authenticated(d)
 
 
+def session_cookies():
+    raw = os.getenv("NAUKRI_COOKIES", "").strip()
+    if not raw:
+        return
+    try:
+        cookies = json.loads(raw)
+    except ValueError:
+        log.warning("Invalid NAUKRI_COOKIES JSON")
+        return
+    if not isinstance(cookies, list):
+        return
+    for item in cookies:
+        if not isinstance(item, dict):
+            continue
+        domain = item.get("domain", "")
+        if domain not in ("", "naukri.com", ".naukri.com", "www.naukri.com", ".www.naukri.com"):
+            continue
+        if not all(isinstance(item.get(k), str) and item[k] for k in ("name", "value")):
+            continue
+        cookie = {k: item[k] for k in ("name", "value", "path", "secure", "httpOnly") if k in item}
+        if domain:
+            cookie["domain"] = domain
+        expiry = item.get("expiry", item.get("expirationDate"))
+        if expiry is not None:
+            try:
+                cookie["expiry"] = int(float(expiry))
+            except (ValueError, TypeError, OverflowError):
+                continue
+            if cookie["expiry"] <= time.time():
+                continue
+        if item.get("sameSite") in ("Strict", "Lax", "None"):
+            cookie["sameSite"] = item["sameSite"]
+        yield cookie
+
+
+def cookie_login(d, wait):
+    cookies = list(session_cookies())
+    if not cookies:
+        return False
+    d.get(HOME)
+    body(d)
+    loaded = 0
+    for cookie in cookies:
+        if not trusted(d.current_url):
+            raise StopRun("unexpected_domain")
+        try:
+            d.add_cookie(cookie)
+            loaded += 1
+        except (WebDriverException, ValueError, TypeError, AssertionError):
+            continue
+    log.info("Session cookies loaded: %d", loaded)
+    if not loaded:
+        return False
+    d.get(HOME + "/mnjuser/homepage")
+
+    def session_state(browser):
+        body(browser)
+        path = urlsplit(browser.current_url).path
+        if "/login" in path or visible(browser, "input[type=password]"):
+            return "signed_out"
+        if path.startswith("/mnjuser/") and authenticated(browser):
+            return "verified"
+        return False
+
+    try:
+        verified = wait.until(session_state) == "verified"
+    except TimeoutException:
+        body(d)
+        verified = False
+    if not verified:
+        d.delete_all_cookies()
+    return verified
+
+
 def login(d, wait):
+    if cookie_login(d, wait):
+        log.info("Cookie login verified")
+        return
+    log.info("No verified cookie session. Trying email and password.")
+
     email = os.getenv("NAUKRI_EMAIL", "").strip()
     password = os.getenv("NAUKRI_PASSWORD", "")
     if not email or not password or password == "your_password":

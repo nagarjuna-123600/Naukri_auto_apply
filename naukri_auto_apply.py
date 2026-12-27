@@ -384,10 +384,18 @@ def login(driver):
                     pass
             driver.refresh()
             time.sleep(4)
-            if "naukri.com" in driver.current_url and "login" not in driver.current_url:
-                log.info("  ✅ Cookie login successful!")
+            driver.get("https://www.naukri.com/mnjuser/profile")
+            time.sleep(6)
+            try:
+                body = driver.find_element(By.TAG_NAME, "body").text.strip()
+            except Exception:
+                body = ""
+            log.info(f"  [login-check] title='{driver.title}' url={driver.current_url} body_chars={len(body)}")
+            blocked = "access denied" in body.lower() or "unusual traffic" in body.lower()
+            if ("login" not in driver.current_url and len(body) > 200 and not blocked):
+                log.info("  ✅ Cookie login verified (profile page loaded)")
                 return True
-            log.warning("  Cookie login failed — trying email/password")
+            log.warning("  Cookie login NOT verified (login redirect / blocked / empty page) — trying email/password")
         except Exception as e:
             log.warning(f"  Cookie login error: {e}")
 
@@ -824,6 +832,9 @@ def apply_to_job(driver, job_url, job_title, applied_log, save_if_redirected=Fal
 # ═══════════════════════════════════════════════════════════════
 #  Job card extractor
 # ═══════════════════════════════════════════════════════════════
+_SEARCH_STATS = {"searched": 0, "hits": 0}
+
+
 def get_cards(driver, url):
     driver.get(url)
     time.sleep(CONFIG["action_delay"])
@@ -831,10 +842,21 @@ def get_cards(driver, url):
     for _ in range(3):
         driver.execute_script("window.scrollTo(0, document.body.scrollHeight)")
         time.sleep(1)
+    _SEARCH_STATS["searched"] += 1
     for css in [".cust-job-tuple", ".srp-jobtuple-wrapper", "[data-job-id]"]:
         cards = driver.find_elements(By.CSS_SELECTOR, css)
         if cards:
+            _SEARCH_STATS["hits"] += 1
             return cards
+    try:
+        snippet = driver.find_element(By.TAG_NAME, "body").text.strip().replace("\n", " ")[:300]
+    except Exception:
+        snippet = ""
+    log.warning(f"  [empty-search] title='{driver.title}' url={driver.current_url[:120]} body='{snippet}'")
+    if _SEARCH_STATS["searched"] >= 8 and _SEARCH_STATS["hits"] == 0:
+        log.error("  ❌ 8 searches in a row returned no listings — Naukri is blocking this "
+                  "runner, the session is invalid, or the page layout changed. Aborting run.")
+        raise SystemExit(1)
     return []
 
 

@@ -61,7 +61,7 @@ CFG = {
 }
 
 HOME = "https://www.naukri.com"
-ENTRY_URL = HOME
+ENTRY_URL = HOME + "/nlogin/login"
 LIVE = (
     os.getenv(
         "APPLY_MODE", "apply" if os.getenv("GITHUB_ACTIONS") == "true" else "preview"
@@ -440,6 +440,7 @@ def cookie_login(d, wait):
         verified = False
     if not verified:
         d.delete_all_cookies()
+        open_entry(d, wait)
     return verified
 
 
@@ -448,7 +449,7 @@ def open_entry(d, wait):
         d.get(ENTRY_URL)
         wait.until(lambda browser: trusted(browser.current_url))
     except TimeoutException:
-        raise StopRun("Naukri homepage timed out. Login stopped.") from None
+        raise StopRun("Naukri login page timed out. Login stopped.") from None
     body(d)
 
 
@@ -465,7 +466,6 @@ def login(d, wait):
         raise StopRun("Set NAUKRI_EMAIL and NAUKRI_PASSWORD in Actions secrets.")
     stage = "opening login form"
     try:
-        d.get(HOME + "/nlogin/login")
         username, pw = wait.until(credentials_page)
         form = pw.find_elements("xpath", "ancestor::form[1]")
         scope = form[0] if form else d

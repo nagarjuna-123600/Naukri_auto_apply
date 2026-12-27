@@ -20,6 +20,8 @@ Features:
   Runs every 4 hrs via GitHub Actions
 """
 
+from urllib.parse import urlsplit
+from selenium.common.exceptions import WebDriverException
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -156,7 +158,7 @@ CONFIG = {
 
     # ── Groq AI ──────────────────────────────────────────────────
     "groq_api_key":         os.getenv("GROQ_API_KEY", ""),
-    "groq_model":           "llama3-70b-8192",
+    "groq_model":           "openai/gpt-oss-20b",
     "ai_match_threshold":   7,   # Score out of 10 — apply if >= this
 }
 
@@ -228,7 +230,7 @@ def ai_job_match(job_title, job_description):
     """
     client = get_groq_client()
     if not client:
-        return 8, "Groq unavailable — defaulting to apply"
+        raise StopRun("Groq unavailable. Check GROQ_API_KEY.")
 
     prompt = f"""You are a job matching assistant. Evaluate if the job below is a good fit for this candidate.
 
@@ -261,19 +263,20 @@ REASON: <one line reason>"""
         response = client.chat.completions.create(
             model=CONFIG["groq_model"],
             messages=[{"role": "user", "content": prompt}],
-            max_tokens=100,
+            max_completion_tokens=2048, reasoning_effort="low",
             temperature=0.1,
         )
+        if response.choices[0].finish_reason != "stop":
+            raise ValueError("Incomplete score")
         text = response.choices[0].message.content.strip()
         lines = text.splitlines()
         score_line  = next((l for l in lines if l.startswith("SCORE:")),  "SCORE: 5")
         reason_line = next((l for l in lines if l.startswith("REASON:")), "REASON: No reason")
-        score  = int(re.search(r"\d+", score_line).group())
+        score = int(re.fullmatch(r"SCORE:\s*(10|[0-9])(?:/10)?", score_line.strip()).group(1))
         reason = reason_line.replace("REASON:", "").strip()
         return score, reason
     except Exception as e:
-        log.warning(f"  [AI] Groq error: {e} — defaulting to apply")
-        return 8, "Groq error — defaulting to apply"
+        raise StopRun("Groq matching failed: " + type(e).__name__) from None
 
 
 def ai_cover_letter(job_title, job_description):
@@ -309,10 +312,10 @@ Write ONLY the cover letter, nothing else."""
         response = client.chat.completions.create(
             model=CONFIG["groq_model"],
             messages=[{"role": "user", "content": prompt}],
-            max_tokens=200,
+            max_completion_tokens=2048, reasoning_effort="low",
             temperature=0.4,
         )
-        return response.choices[0].message.content.strip()
+        return response.choices[0].message.content.strip() if response.choices[0].finish_reason == "stop" else None
     except Exception as e:
         log.warning(f"  [AI] Cover letter error: {e}")
         return None
@@ -336,95 +339,309 @@ def create_driver():
         options.add_argument("--start-maximized")
         log.info("  [driver] Visible mode (local)")
 
-    options.add_argument("--disable-blink-features=AutomationControlled")
     options.add_argument("--disable-notifications")
-    options.add_argument("--disable-popup-blocking")
-    options.add_argument("--disable-extensions")
-    options.add_argument("--lang=en-US,en;q=0.9")
-    options.add_experimental_option("excludeSwitches", ["enable-automation", "enable-logging"])
-    options.add_experimental_option("useAutomationExtension", False)
-    options.add_argument(
-        "--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    )
-
-    service = Service(ChromeDriverManager().install())
-    driver  = webdriver.Chrome(service=service, options=options)
-    driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": """
-        Object.defineProperty(navigator, 'webdriver',  {get: () => undefined});
-        Object.defineProperty(navigator, 'plugins',    {get: () => [1, 2, 3, 4, 5]});
-        Object.defineProperty(navigator, 'languages',  {get: () => ['en-US', 'en']});
-        Object.defineProperty(navigator, 'platform',   {get: () => 'Win32'});
-        window.chrome = {runtime: {}};
-    """})
+    driver = webdriver.Chrome(options=options)
+    driver.search_errors = driver.readable_searches = 0
+    driver.diagnostic_seen = set()
     driver.set_page_load_timeout(30)
-    driver.implicitly_wait(5)
+    driver.implicitly_wait(0)
     return driver
 
 
 # ═══════════════════════════════════════════════════════════════
 #  Login — cookie first, fallback to email/password
 # ═══════════════════════════════════════════════════════════════
-def login(driver):
-    cookies_raw = os.getenv("NAUKRI_COOKIES", "")
+HOME = "https://www.naukri.com"
+ENTRY_URL = HOME
+CARDS = """return Array.from(document.querySelectorAll(
+ '.cust-job-tuple a.title, .srp-jobtuple-wrapper a.title, [data-job-id] a.title, main a[href*="/job-listings-"], main a[href*="/internship-listings-"]'
+)).filter(a=>a.innerText.trim() && a.href).map(a=>{
+ const c=a.closest('.cust-job-tuple,.srp-jobtuple-wrapper,[data-job-id],article');
+ const field=s=>c?.querySelector(s)?.innerText.trim()||'';
+ return {url:a.href,title:a.innerText.trim(),company:field('.comp-name'),
+ location:field('.locWdth,.loc-wrap'),experience:field('.expwdth,.exp-wrap'),
+ snippet:field('.job-desc'),tags:field('.tags-gt'),salary:field('.sal-wrap,.stipend,.salary')};
+});
+"""
+def key(url):
+    path = urlsplit(url).path.rstrip("/")
+    m = re.search(r"-(\d{9,})$", path)
+    return m[1] if m else path
 
-    # ── Try cookie login ──────────────────────────────────────────
-    if cookies_raw:
-        try:
-            log.info("  Trying cookie login...")
-            driver.get("https://www.naukri.com")
-            time.sleep(3)
-            cookies = json.loads(cookies_raw)
-            log.info(f"  Loading {len(cookies)} cookies...")
-            for c in cookies:
-                try:
-                    c.pop("sameSite", None)
-                    driver.add_cookie(c)
-                except Exception:
-                    pass
-            driver.refresh()
-            time.sleep(4)
-            if "naukri.com" in driver.current_url and "login" not in driver.current_url:
-                log.info("  ✅ Cookie login successful!")
-                return True
-            log.warning("  Cookie login failed — trying email/password")
-        except Exception as e:
-            log.warning(f"  Cookie login error: {e}")
 
-    # ── Fallback: email + password ────────────────────────────────
-    log.info("  Trying email/password login...")
-    driver.get("https://www.naukri.com/nlogin/login")
-    wait = WebDriverWait(driver, 20)
-    time.sleep(5)
+def trusted(url):
+    u = urlsplit(url)
+    return (
+        u.scheme == "https"
+        and u.username is None
+        and u.port in (None, 443)
+        and u.hostname in ("www.naukri.com", "naukri.com")
+    )
+
+
+class StopRun(Exception):
+    pass
+
+
+def visible(d, selector):
+    return [e for e in d.find_elements("css selector", selector) if e.is_displayed()]
+
+
+# Only fixed labels enter logs. Never record page text, arbitrary titles or URLs.
+CHECKS = (
+    ("access_denied", r"\baccess denied\b"),
+    ("rate_limited", r"\btoo many requests\b"),
+    ("unusual_traffic", r"\bunusual traffic\b"),
+    ("otp_required", r"\benter (?:the |your )?(?:otp|one.time password)\b"),
+    ("identity_check", r"\bverify your identity\b"),
+    ("human_check", r"\bverify (?:that )?you are (?:a )?human\b"),
+    ("captcha", r"\b(?:re)?captcha\b"),
+)
+
+
+def challenge(text):
+    return next(
+        (label for label, pattern in CHECKS if re.search(pattern, text, re.I)), None
+    )
+
+
+def title_label(d):
+    title = getattr(d, "title", "") or ""
+    return challenge(title) or (
+        "login"
+        if re.search(r"\blog[ -]?in\b", title, re.I)
+        else "naukri" if "naukri" in title.lower() else "other"
+    )
+
+
+def body(d):
+    if not trusted(d.current_url):
+        raise StopRun("unexpected_domain")
+    s = d.find_element("tag name", "body").text
+    reason = challenge(getattr(d, "title", "") or "")
+    if reason:
+        raise StopRun("title_" + reason)
+    reason = challenge(s)
+    if reason:
+        raise StopRun("body_" + reason)
+    if visible(
+        d,
+        'iframe[src*="captcha"], input[name*="captcha" i], [role="dialog"] [class*="captcha" i]',
+    ):
+        raise StopRun("visible_captcha_control")
+    if visible(d, 'input[autocomplete="one-time-code"], input[name="otp" i]'):
+        raise StopRun("visible_otp_control")
+    return s
+
+
+def authenticated(d):
+    if visible(d, "input[type=password]"):
+        return False
+    return bool(
+        visible(
+            d,
+            '.nI-gNb-drawer__icon-img, a[href*="/mnjuser/profile"], .nI-gNb-drawer__icon, a[href*="/logout"], [data-testid="profile-avatar"]',
+        )
+    )
+
+
+def credentials_page(d):
+    body(d)
+    u = urlsplit(d.current_url)
+    if (
+        u.hostname != "www.naukri.com"
+        or u.port not in (443, None)
+        or u.path.rstrip("/") not in ("/nlogin/login", "/login", "")
+    ):
+        raise StopRun("Unexpected login destination. No credentials entered.")
+    user = visible(
+        d,
+        '#usernameField, input[autocomplete=username], input[type=email], input[placeholder*="Email" i]',
+    )
+    password = visible(d, "#passwordField, input[type=password]")
+    if (
+        len(user) == len(password) == 1
+        and user[0].is_enabled()
+        and password[0].is_enabled()
+    ):
+        return user[0], password[0]
+    return False
+
+
+def signed_in(d):
+    text = body(d)
+    if re.search(
+        r"(?i)(?:incorrect|invalid|wrong) (?:email|username|password|credentials|login)|password is incorrect|account (?:is )?locked|too many (?:failed )?attempts",
+        text,
+    ):
+        raise StopRun("Credentials rejected or account locked. Check GitHub secrets.")
+    return authenticated(d)
+
+
+def session_cookies():
+    raw = os.getenv("NAUKRI_COOKIES", "").strip()
+    if not raw:
+        return
     try:
-        ef = wait.until(EC.element_to_be_clickable((By.ID, "usernameField")))
-        ef.clear()
-        for ch in CONFIG["email"]:
-            ef.send_keys(ch)
-            time.sleep(0.04)
-        time.sleep(0.8)
+        cookies = json.loads(raw)
+    except ValueError:
+        log.warning("Invalid NAUKRI_COOKIES JSON")
+        return
+    if not isinstance(cookies, list):
+        return
+    for item in cookies:
+        if not isinstance(item, dict):
+            continue
+        domain = item.get("domain", "")
+        if domain not in ("", "naukri.com", ".naukri.com", "www.naukri.com", ".www.naukri.com"):
+            continue
+        if not all(isinstance(item.get(k), str) and item[k] for k in ("name", "value")):
+            continue
+        cookie = {k: item[k] for k in ("name", "value", "path", "secure", "httpOnly") if k in item}
+        if domain:
+            cookie["domain"] = domain
+        expiry = item.get("expiry", item.get("expirationDate"))
+        if expiry is not None:
+            try:
+                cookie["expiry"] = int(float(expiry))
+            except (ValueError, TypeError, OverflowError):
+                continue
+            if cookie["expiry"] <= time.time():
+                continue
+        if item.get("sameSite") in ("Strict", "Lax", "None"):
+            cookie["sameSite"] = item["sameSite"]
+        yield cookie
 
-        pf = driver.find_element(By.ID, "passwordField")
-        pf.clear()
-        for ch in CONFIG["password"]:
-            pf.send_keys(ch)
-            time.sleep(0.04)
-        time.sleep(0.8)
 
-        driver.find_element(By.XPATH, "//button[@type='submit']").click()
-        wait.until(EC.url_contains("naukri.com"))
-        time.sleep(3)
-        log.info("  ✅ Email/password login successful!")
-        dismiss_popups(driver)
-        return True
-    except Exception as e:
-        log.error(f"  ❌ Login failed: {e}")
+def cookie_login(d, wait):
+    cookies = list(session_cookies())
+    if not cookies:
+        return False
+    loaded = 0
+    for cookie in cookies:
+        if not trusted(d.current_url):
+            raise StopRun("unexpected_domain")
+        try:
+            d.add_cookie(cookie)
+            loaded += 1
+        except (WebDriverException, ValueError, TypeError, AssertionError):
+            continue
+    log.info("Session cookies loaded: %d", loaded)
+    if not loaded:
+        return False
+    navigate(d, HOME + "/mnjuser/homepage", "session")
+
+    def session_state(browser):
+        body(browser)
+        path = urlsplit(browser.current_url).path
+        if "/login" in path or visible(browser, "input[type=password]"):
+            return "signed_out"
+        if path.startswith("/mnjuser/") and authenticated(browser):
+            return "verified"
         return False
 
+    try:
+        verified = wait.until(session_state) == "verified"
+    except TimeoutException:
+        body(d)
+        verified = False
+    if not verified:
+        d.delete_all_cookies()
+    return verified
 
-# ═══════════════════════════════════════════════════════════════
-#  Popup dismisser
-# ═══════════════════════════════════════════════════════════════
+
+def open_entry(d, wait):
+    try:
+        navigate(d, ENTRY_URL, 'entry')
+        wait.until(lambda browser: trusted(browser.current_url))
+    except TimeoutException:
+        raise StopRun("Naukri login page timed out. Login stopped.") from None
+    body(d)
+
+
+def login(d):
+    wait = WebDriverWait(d,30,ignored_exceptions=(StaleElementReferenceException,))
+    if os.getenv("NAUKRI_COOKIES"):
+        open_entry(d, wait)
+    if cookie_login(d, wait):
+        log.info("Cookie login verified")
+        return
+    log.info("No verified cookie session. Trying email and password.")
+
+    email = os.getenv("NAUKRI_EMAIL", "").strip()
+    password = os.getenv("NAUKRI_PASSWORD", "")
+    if not email or not password or password == "your_password":
+        raise StopRun("Set NAUKRI_EMAIL and NAUKRI_PASSWORD in Actions secrets.")
+    stage = "opening login form"
+    try:
+        navigate(d, HOME + "/nlogin/login", "login")
+        username, pw = wait.until(credentials_page)
+        form = pw.find_elements("xpath", "ancestor::form[1]")
+        scope = form[0] if form else d
+        if form and not trusted(scope.get_attribute("action") or d.current_url):
+            raise StopRun("Unexpected form destination")
+        username.clear()
+        username.send_keys(email)
+        pw.clear()
+        pw.send_keys(password)
+        stage = "locating Login button"
+
+        def submit_button(browser):
+            if not credentials_page(browser):
+                return False
+            controls = visible(scope, "button,input[type=submit]")
+            buttons = [
+                b
+                for b in controls
+                if b.is_enabled()
+                and (b.text or b.get_attribute("value") or "").strip().lower()
+                in ("login", "log in", "sign in")
+            ]
+            return buttons[0] if len(buttons) == 1 else False
+
+        button = wait.until(submit_button)
+        target = button.get_attribute("formaction")
+        if target and not trusted(target):
+            raise StopRun("Unexpected login target")
+        stage = "verifying authenticated account controls"
+        button.click()
+        wait.until(signed_in)
+        log.info("Credential login verified")
+    except TimeoutException:
+        raise StopRun(
+            "Timed out " + stage + " (title category " + title_label(d) + ")"
+        ) from None
+    except WebDriverException as exc:
+        raise StopRun(stage + ": " + type(exc).__name__) from None
+
+
+def results(d):
+    s = body(d)
+    if "/nlogin/login" in d.current_url or visible(d,"input[type=password]"):
+        raise StopRun("Session expired during search")
+    if re.search(r"(?im)^\s*(?:no jobs found|no results found|no matching jobs)\b", s):
+        return "empty"
+    cards = d.execute_script(CARDS)
+    if cards:
+        return cards
+    return False
+
+
+def outcome(d):
+    s = body(d)
+    if re.search(
+        r"(?im)^\s*(?:application submitted successfully|you have successfully applied(?: to this job)?|successfully applied|you have applied successfully)[!. ]*$",
+        s,
+    ):
+        return "confirmation seen"
+    if visible(
+        d,
+        '[role=dialog] input, [role=dialog] textarea, .chatbot_Drawer, [class*="chatbot"] textarea',
+    ):
+        return "questions pending"
+    return False
+
+
 def dismiss_popups(driver):
     XPATHS = [
         "//button[contains(translate(text(),'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'skip')]",
@@ -555,7 +772,8 @@ def handle_form(driver):
 
     form_found = False
     for _ in range(6):
-        dismiss_popups(driver)
+        if outcome(driver) == "confirmation seen":
+            break
         time.sleep(0.8)
 
         if not driver.find_elements(By.XPATH,
@@ -617,26 +835,15 @@ def handle_form(driver):
             except Exception:
                 continue
 
-        # Click Next / Submit
-        clicked = False
-        for btn_xpath in [
-            "//button[contains(translate(text(),'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'submit')]",
-            "//button[contains(translate(text(),'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'apply')]",
-            "//button[contains(translate(text(),'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'next')]",
-            "//button[contains(translate(text(),'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'continue')]",
-        ]:
-            try:
-                btn = WebDriverWait(driver, 3).until(EC.element_to_be_clickable((By.XPATH, btn_xpath)))
-                driver.execute_script("arguments[0].click();", btn)
-                clicked = True
-                form_found = True
-                time.sleep(1.5)
-                dismiss_popups(driver)
-                break
-            except Exception:
-                continue
-        if not clicked:
+        # Only use an unambiguous form action; never click Apply twice.
+        if outcome(driver) == "confirmation seen":
             break
+        controls = [e for e in visible(driver, '[role="dialog"] button, form button, .chatbot_Drawer button')
+                    if e.is_enabled() and e.text.strip().lower() in ('next','continue','submit application')]
+        if len(controls)!=1:
+            break
+        controls[0].click()
+        time.sleep(1.5)
     return form_found
 
 
@@ -659,7 +866,8 @@ def click_naukri_save(driver, job_url, job_title):
     """Click the Save button on Naukri job page."""
     original = driver.current_window_handle
     try:
-        driver.execute_script(f"window.open('{job_url}', '_blank');")
+        driver.switch_to.new_window("tab")
+        navigate(driver, job_url, "listing")
         driver.switch_to.window(driver.window_handles[-1])
         time.sleep(3)
         dismiss_popups(driver)
@@ -678,6 +886,8 @@ def click_naukri_save(driver, job_url, job_title):
                 break
             except TimeoutException:
                 continue
+    except StopRun:
+        raise
     except Exception as e:
         log.warning(f"  Could not save on Naukri: {e}")
     finally:
@@ -692,13 +902,15 @@ def click_naukri_save(driver, job_url, job_title):
 #  Apply to a single job
 # ═══════════════════════════════════════════════════════════════
 def apply_to_job(driver, job_url, job_title, applied_log, save_if_redirected=False):
-    if job_url in applied_log:
-        log.info(f"  Already applied: {job_title}")
+    if any(key(u)==key(job_url) for u in applied_log) or any(
+        key(u)==key(job_url) for u in load_json(CONFIG["manual_log"])
+    ):
+        log.info(f"  Previously recorded or awaiting review: {job_title}")
         return False
 
     original = driver.current_window_handle
-    driver.execute_script(f"window.open('{job_url}', '_blank');")
-    driver.switch_to.window(driver.window_handles[-1])
+    driver.switch_to.new_window("tab")
+    navigate(driver, job_url, "listing")
     time.sleep(CONFIG["action_delay"])
     wait = WebDriverWait(driver, 10)
 
@@ -706,12 +918,13 @@ def apply_to_job(driver, job_url, job_title, applied_log, save_if_redirected=Fal
         dismiss_popups(driver)
 
         # ── Location check ────────────────────────────────────────
-        if not is_valid_location(driver):
+        if key(driver.current_url)!=key(job_url) or not is_valid_location(driver):
             log.info(f"  Skipping (wrong location): {job_title}")
             driver.close()
             driver.switch_to.window(original)
             return False
 
+        body(driver)
         # ── Full page skill check ─────────────────────────────────
         try:
             page_text = driver.find_element(By.TAG_NAME, "body").text
@@ -724,9 +937,20 @@ def apply_to_job(driver, job_url, job_title, applied_log, save_if_redirected=Fal
             return False
 
         # ── Groq AI match check ───────────────────────────────────
-        ai_score, ai_reason = ai_job_match(job_title, page_text)
+        sections = visible(driver, '.job-desc, [class*="styles_JDC__"], [class*="job-description"], [itemprop="description"]')
+        description = next((e.text for e in sections if len(e.text)>60), "")
+        if not description:
+            match = re.search(r"(?ims)^(?:job description|about the internship|roles and responsibilities)\s*\n(.{60,})", page_text)
+            if match:
+                description = re.split(r"(?im)^(?:similar jobs|recommended jobs|about company|jobs you might be interested in)",match[1])[0]
+        if not description:
+            log.warning("No readable job description. Skipping AI decision.")
+            driver.close()
+            driver.switch_to.window(original)
+            return False
+        ai_score, ai_reason = ai_job_match(job_title, description)
         log.info(f"  [AI] Score: {ai_score}/10 — {ai_reason}")
-        if ai_score < CONFIG["ai_match_threshold"]:
+        if not CONFIG["ai_match_threshold"] <= ai_score <= 10:
             log.info(f"  [AI] Skipping (score {ai_score} < {CONFIG['ai_match_threshold']}): {job_title}")
             driver.close()
             driver.switch_to.window(original)
@@ -734,26 +958,20 @@ def apply_to_job(driver, job_url, job_title, applied_log, save_if_redirected=Fal
         log.info(f"  [AI] ✅ Good match (score {ai_score}) — proceeding to apply")
 
         # ── Generate AI cover letter ──────────────────────────────
-        ai_cl = ai_cover_letter(job_title, page_text)
+        CONFIG["cover_letter"] = None
+        ai_cl = ai_cover_letter(job_title, description)
         if ai_cl:
             CONFIG["cover_letter"] = ai_cl
             log.info(f"  [AI] Cover letter generated ({len(ai_cl)} chars)")
 
         # ── Find Apply button ─────────────────────────────────────
-        apply_btn = None
-        for sel in [
-            "//button[contains(text(),'Apply')]",
-            "//a[contains(text(),'Apply')]",
-            "//button[@id='apply-button']",
-            "//*[contains(@class,'apply-button') or contains(@class,'applyBtn')]",
-            "//*[@data-ga-track='Apply']",
-        ]:
-            try:
-                apply_btn = wait.until(EC.element_to_be_clickable((By.XPATH, sel)))
-                break
-            except TimeoutException:
-                continue
-
+        if outcome(driver) or not authenticated(driver):
+            save_to_manual_log(job_url,job_title,"unverified account or preexisting status")
+            driver.close()
+            driver.switch_to.window(original)
+            return False
+        buttons = [el for el in visible(driver,"button") if el.text.strip().lower()=="apply" and el.is_enabled()]
+        apply_btn = buttons[0] if len(buttons)==1 else None
         if not apply_btn:
             log.info(f"  Skipping (no Apply button): {job_title}")
             driver.close()
@@ -763,15 +981,13 @@ def apply_to_job(driver, job_url, job_title, applied_log, save_if_redirected=Fal
         driver.execute_script("arguments[0].scrollIntoView({block:'center'});", apply_btn)
         time.sleep(0.8)
         dismiss_popups(driver)
-        try:
-            apply_btn.click()
-        except ElementClickInterceptedException:
-            driver.execute_script("arguments[0].click();", apply_btn)
+        save_to_manual_log(job_url,job_title,"submission pending verification")
+        apply_btn.click()
         log.info(f"  Clicked Apply: {job_title}")
         time.sleep(1.5)
 
         # ── Check for external redirect ───────────────────────────
-        page_src = driver.page_source.lower()
+        page_src = driver.find_element(By.TAG_NAME,"body").text.lower()
         cur_url  = driver.current_url.lower()
         EXTERNAL = [
             "apply on company website", "apply via company",
@@ -779,7 +995,7 @@ def apply_to_job(driver, job_url, job_title, applied_log, save_if_redirected=Fal
             "apply via whatsapp", "whatsapp to apply",
         ]
         is_external = any(k in page_src for k in EXTERNAL)
-        if not is_external and "naukri.com" not in cur_url:
+        if not is_external and not trusted(cur_url):
             is_external = True
 
         if is_external:
@@ -795,10 +1011,23 @@ def apply_to_job(driver, job_url, job_title, applied_log, save_if_redirected=Fal
                 driver.switch_to.window(original)
             return False
 
-        # ── Fill form ─────────────────────────────────────────────
-        dismiss_popups(driver)
-        handle_form(driver)
-
+        if key(driver.current_url) != key(job_url) or not trusted(driver.current_url):
+            driver.close()
+            driver.switch_to.window(original)
+            return False
+        if outcome(driver) != "confirmation seen":
+            handle_form(driver)
+        try:
+            WebDriverWait(driver,15).until(lambda d: trusted(d.current_url) and key(d.current_url)==key(job_url)
+                                         and outcome(d)=="confirmation seen")
+        except TimeoutException:
+            log.warning("Application unconfirmed. Kept for manual review.")
+            driver.close()
+            driver.switch_to.window(original)
+            return False
+        manual=load_json(CONFIG["manual_log"])
+        manual.pop(job_url,None)
+        save_json(CONFIG["manual_log"],manual)
         log.info(f"  ✅ Applied: {job_title}")
         applied_log[job_url] = {
             "title":      job_title,
@@ -809,6 +1038,8 @@ def apply_to_job(driver, job_url, job_title, applied_log, save_if_redirected=Fal
         driver.switch_to.window(original)
         return True
 
+    except StopRun:
+        raise
     except ElementClickInterceptedException:
         log.info(f"  Skipping (click blocked): {job_title}")
     except Exception as e:
@@ -824,18 +1055,89 @@ def apply_to_job(driver, job_url, job_title, applied_log, save_if_redirected=Fal
 # ═══════════════════════════════════════════════════════════════
 #  Job card extractor
 # ═══════════════════════════════════════════════════════════════
+def diagnostic(driver, result):
+    """Export only fixed labels and element geometry, never user-visible pixels."""
+    if result in driver.diagnostic_seen:
+        return
+    driver.diagnostic_seen.add(result)
+    try:
+        image = driver.execute_script("""
+          const c=document.createElement('canvas'), ctx=c.getContext('2d');
+          c.width=480; c.height=300;
+          ctx.fillStyle='white'; ctx.fillRect(0,0,480,300);
+          ctx.fillStyle='#173450'; ctx.font='14px sans-serif';
+          ctx.fillText(arguments[0],10,20);
+          const sx=480/innerWidth, sy=265/innerHeight;
+          for (const el of document.querySelectorAll('main,article,h1,h2,form,button,input,.cust-job-tuple')) {
+              const r=el.getBoundingClientRect();
+              if(r.width<1 || r.height<1 || r.bottom<0 || r.top>innerHeight) continue;
+              ctx.strokeStyle=el.matches('button,input')?'#168267':'#74879c';
+              ctx.strokeRect(r.left*sx,35+Math.max(0,r.top)*sy,r.width*sx,r.height*sy);
+          }
+          return c.toDataURL('image/png');
+        """, result + " / " + title_label(driver))
+        if isinstance(image, str) and image.startswith("data:image/png;base64,"):
+            log.info("Redacted page layout: %s", image)
+    except WebDriverException:
+        log.warning("Diagnostic layout unavailable")
+
+
+def status_code(driver):
+    try:
+        status = driver.execute_script("return performance.getEntriesByType('navigation')[0]?.responseStatus || null")
+        return status if isinstance(status, int) and status else 'unknown'
+    except WebDriverException:
+        return 'unknown'
+
+
+def navigate(driver, url, stage):
+    try:
+        driver.get(url)
+    except TimeoutException:
+        diagnostic(driver, 'navigation-timeout')
+        raise StopRun(stage + ' navigation timeout') from None
+    code = status_code(driver)
+    log.info("[%s] HTTP=%s title_category=%s", stage, code, title_label(driver))
+    if code in (401,403,429):
+        raise StopRun(f"{stage} HTTP {code}")
+    body(driver)
+    return code
+
+
 def get_cards(driver, url):
-    driver.get(url)
-    time.sleep(CONFIG["action_delay"])
-    dismiss_popups(driver)
-    for _ in range(3):
-        driver.execute_script("window.scrollTo(0, document.body.scrollHeight)")
-        time.sleep(1)
-    for css in [".cust-job-tuple", ".srp-jobtuple-wrapper", "[data-job-id]"]:
-        cards = driver.find_elements(By.CSS_SELECTOR, css)
-        if cards:
-            return cards
-    return []
+    log.info("Searching %s", url)
+    code = navigate(driver, url, 'search')
+    if isinstance(code, int) and code >= 400:
+        diagnostic(driver, 'http-error')
+        log.warning("Search request failed, listing count unknown")
+        return None
+    try:
+        cards = WebDriverWait(driver, 30, poll_frequency=1,
+                              ignored_exceptions=(StaleElementReferenceException,)).until(results)
+    except TimeoutException:
+        diagnostic(driver, 'unrecognized-results')
+        log.warning("No recognizable results after 30s. Count unknown, title_category=%s",title_label(driver))
+        driver.search_errors += 1
+        if driver.search_errors >= 3:
+            raise StopRun("Three consecutive unreadable search pages")
+        return None
+    driver.search_errors = 0
+    driver.readable_searches += 1
+    if cards == 'empty':
+        diagnostic(driver, 'empty-results')
+        log.info("Search explicitly reported no matches")
+        return []
+    unique = {}
+    for card in cards:
+        link=card["url"].split('?')[0].split('#')[0]
+        if trusted(link) and urlsplit(link).path.startswith(('/job-listings-', '/internship-listings-')):
+            card["url"]=link
+            unique.setdefault(key(link),card)
+    if not unique:
+        diagnostic(driver, 'unrecognized-links')
+        raise StopRun("Result links did not match job or internship URLs")
+    log.info("Found %d unique listings",len(unique))
+    return list(unique.values())
 
 
 def process_cards(driver, cards, applied_log, is_internship=False,
@@ -845,31 +1147,20 @@ def process_cards(driver, cards, applied_log, is_internship=False,
         if count >= CONFIG["max_apply_per_search"]:
             break
         try:
-            try:
-                title_el = card.find_element(By.CLASS_NAME, "title")
-            except NoSuchElementException:
-                title_el = card.find_element(By.TAG_NAME, "a")
-            job_title = title_el.text.strip()
-            job_url   = title_el.get_attribute("href")
+            job_title = card["title"]
+            job_url = card["url"]
             if not job_title or not job_url:
                 continue
 
             log.info(f"  [{section_label}] Checking: {job_title}")
 
             # Quick title filter before opening page
-            if not is_matching_job(job_title):
+            if not is_matching_job(job_title, card.get("snippet","")+" "+card.get("tags","")):
                 continue
 
             # Internship stipend check (from card)
             if is_internship:
-                stipend_text = ""
-                for cls in ["salary", "stipend", "package"]:
-                    try:
-                        stipend_text = card.find_element(By.CLASS_NAME, cls).text
-                        if stipend_text:
-                            break
-                    except NoSuchElementException:
-                        continue
+                stipend_text = card.get("salary","")
                 stipend = extract_stipend(stipend_text)
                 if stipend and stipend < CONFIG["min_stipend"]:
                     log.info(f"  [{section_label}] Low stipend ₹{stipend:,}: {job_title}")
@@ -884,6 +1175,8 @@ def process_cards(driver, cards, applied_log, is_internship=False,
                 save_json(CONFIG["applied_log"], applied_log)
                 time.sleep(CONFIG["action_delay"])
 
+        except StopRun:
+            raise
         except StaleElementReferenceException:
             continue
         except Exception as e:
@@ -916,8 +1209,9 @@ def update_profile_name(driver):
     log.info(f"  Today's headline ({'odd' if is_odd else 'even'} day): {headline_today}")
 
     try:
-        driver.get("https://www.naukri.com/mnjuser/profile?id=&altresid")
+        navigate(driver, HOME + "/mnjuser/profile?id=&altresid", "profile")
         time.sleep(8)
+        body(driver)
         dismiss_popups(driver)
         time.sleep(2)
 
@@ -1122,7 +1416,13 @@ def update_profile_name(driver):
                         )
                         driver.execute_script("arguments[0].click();", btn)
                         time.sleep(3)
-                        log.info(f"  ✅ Headline updated to: {headline_today}")
+                        driver.refresh()
+                        try:
+                            WebDriverWait(driver, 15).until(lambda d: headline_today in body(d))
+                        except TimeoutException:
+                            log.warning("Headline change could not be confirmed")
+                            return
+                        log.info("Headline verified after refresh")
                         with open(flag_file, "w") as f:
                             f.write(today_str)
                         saved = True
@@ -1136,6 +1436,8 @@ def update_profile_name(driver):
         else:
             log.warning(f"  Could not find headline edit button. Elements: {edit_info}")
 
+    except StopRun:
+        raise
     except Exception as e:
         log.warning(f"  Profile update failed (non-critical): {e}")
 
@@ -1151,13 +1453,12 @@ def run_agent():
     applied_log = load_json(CONFIG["applied_log"])
     log.info(f"Previously applied: {len(applied_log)} jobs")
 
+    initial = len(applied_log)
     driver = create_driver()
     total  = 0
 
     try:
-        if not login(driver):
-            log.error("Login failed — stopping.")
-            return
+        login(driver)
 
         loc = CONFIG["location"].lower()   # hyderabad
 
@@ -1178,9 +1479,11 @@ def run_agent():
                  "S0-WFH", False, False),
             ]:
                 cards = get_cards(driver, url)
+                if cards is None:
+                    continue
                 log.info(f"  [{label}] {kw}: {len(cards)} listings")
                 total += process_cards(driver, cards, applied_log,
-                                       is_internship=is_intern,
+                                       is_internship=is_intern or kw in CONFIG["internship_keywords"],
                                        save_if_redirected=save_redir,
                                        section_label=label)
 
@@ -1193,6 +1496,8 @@ def run_agent():
             slug = kw.lower().replace(" ", "-")
             url  = f"https://www.naukri.com/{slug}-jobs-in-{loc}?jobAge=2&experience=0"
             cards = get_cards(driver, url)
+            if cards is None:
+                continue
             log.info(f"  [S1] {kw}: {len(cards)} listings")
             total += process_cards(driver, cards, applied_log,
                                    save_if_redirected=True, section_label="S1")
@@ -1210,6 +1515,8 @@ def run_agent():
                 f"https://www.naukri.com/{slug}-internship-jobs-in-{loc_slug}?jobtype=Internship&jobAge=2",
             ]:
                 cards = get_cards(driver, url)
+                if cards is None:
+                    continue
                 if cards:
                     log.info(f"  [S2] {kw}: {len(cards)} listings")
                     total += process_cards(driver, cards, applied_log,
@@ -1226,6 +1533,8 @@ def run_agent():
             slug = kw.lower().replace(" ", "-")
             url  = f"https://www.naukri.com/{slug}-jobs?jobAge=2&experience=0&wfhType=remote,hybrid"
             cards = get_cards(driver, url)
+            if cards is None:
+                continue
             log.info(f"  [S3] {kw}: {len(cards)} listings")
             total += process_cards(driver, cards, applied_log,
                                    save_if_redirected=False, section_label="S3")
@@ -1242,6 +1551,8 @@ def run_agent():
                 f"https://www.naukri.com/{slug}-internship-jobs?jobtype=Internship&wfhType=remote,hybrid&jobAge=2",
             ]:
                 cards = get_cards(driver, url)
+                if cards is None:
+                    continue
                 if cards:
                     log.info(f"  [S4] {kw}: {len(cards)} listings")
                     total += process_cards(driver, cards, applied_log,
@@ -1249,6 +1560,12 @@ def run_agent():
                                            section_label="S4")
                     break
 
+        if not driver.readable_searches:
+            raise StopRun("No readable searches")
+    except StopRun as exc:
+        diagnostic(driver,"stopped")
+        log.error("Stopped: %s | Applied this session : %d",exc,len(applied_log)-initial)
+        raise
     finally:
         try:
             driver.quit()

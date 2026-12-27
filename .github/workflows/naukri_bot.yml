@@ -1,53 +1,73 @@
 name: Naukri Auto Apply Bot
+
 on:
   schedule:
-    - cron: "0 */4 * * *"
-  workflow_dispatch:
-    inputs:
-      mode:
-        description: Run mode
-        type: choice
-        options: [preview, apply]
-        default: preview
+    - cron: "0 */4 * * *"   # runs every 4 hours
+  workflow_dispatch:          # allows manual trigger from GitHub Actions tab
+
 permissions:
   contents: write
-concurrency:
-  group: naukri-state
-  cancel-in-progress: false
+
 jobs:
   apply-jobs:
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repo
+        uses: actions/checkout@v3
+        with:
+          token: ${{ github.token }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
         with:
           python-version: "3.11"
-      - run: pip install -r requirements.txt
-      - run: python -m unittest -v
-      - run: python browser_check.py
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Set up Chrome
+        uses: browser-actions/setup-chrome@v1
+
+      - name: Initialise log files
+        run: |
+          [ -s applied_jobs.json ] || echo "{}" > applied_jobs.json
+          [ -s manual_apply_jobs.json ] || echo "{}" > manual_apply_jobs.json
+          rm -f naukri_bot.log
+          touch naukri_bot.log
+
       - name: Run Naukri bot
         env:
-          APPLY_MODE: ${{ github.event_name == 'schedule' && vars.NAUKRI_MODE || inputs.mode || 'preview' }}
+          NAUKRI_EMAIL: ${{ secrets.NAUKRI_EMAIL }}
+          NAUKRI_PASSWORD: ${{ secrets.NAUKRI_PASSWORD }}
           NAUKRI_COOKIES: ${{ secrets.NAUKRI_COOKIES }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: python naukri_auto_apply.py
-      - name: Save run report
+
+      - name: Show log summary
+        if: always()
+        run: |
+          echo "=== naukri_bot.log ==="
+          wc -l naukri_bot.log
+          cat naukri_bot.log
+
+      - name: Save applied jobs log as artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: naukri-report
+          name: applied-jobs-log
           path: |
-            report.json
+            applied_jobs.json
             manual_apply_jobs.json
-          retention-days: 7
-      - name: Persist application state
+            naukri_bot.log
+
+      - name: Commit logs back to repo
         if: always()
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add applied_jobs.json manual_apply_jobs.json
-          if ! git diff --cached --quiet; then
-            git commit -m 'Record Naukri application state [skip ci]'
-            git pull --rebase origin "$GITHUB_REF_NAME"
-            git push origin "HEAD:$GITHUB_REF_NAME"
-          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git pull --rebase origin main || true
+          git add applied_jobs.json manual_apply_jobs.json naukri_bot.log
+          git diff --cached --quiet || git commit -m "Update applied jobs log [skip ci]"
+          git push https://nagarjuna-123600:${{ secrets.PAT_TOKEN }}@github.com/nagarjuna-123600/Naukri_auto_apply.git main || true

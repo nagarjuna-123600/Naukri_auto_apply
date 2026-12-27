@@ -61,10 +61,7 @@ CFG = {
 }
 
 HOME = "https://www.naukri.com"
-ENTRY_URL = (
-    "https://www.google.com/url?opi=89978449&q=https://www.naukri.com/&sa=U&sqi=2"
-    "&ved=2ahUKEwjix9_Bv_OYAxXN4jgGHRZKDwoQFnoECDYQAQ&usg=AOvVaw20cXQv1O3VNpSk1jzHuEAt"
-)
+ENTRY_URL = HOME
 LIVE = (
     os.getenv(
         "APPLY_MODE", "apply" if os.getenv("GITHUB_ACTIONS") == "true" else "preview"
@@ -451,7 +448,7 @@ def open_entry(d, wait):
         d.get(ENTRY_URL)
         wait.until(lambda browser: trusted(browser.current_url))
     except TimeoutException:
-        raise StopRun("Google redirect did not reach Naukri. Login stopped.") from None
+        raise StopRun("Naukri homepage timed out. Login stopped.") from None
     body(d)
 
 
